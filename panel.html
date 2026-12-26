@@ -1,0 +1,76 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><title>WS Atelier</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f6f7;--card:#fff;--ink:#132b33;--mute:#5d737b;--line:#cfdadd;--out:#a85a00;--in:#007a78;--warn:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f232a;--card:#163039;--ink:#e3eef0;--mute:#8fa8b0;--line:#2b4a55;--out:#ffb454;--in:#4fd6cf;--warn:#ff6b63}}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--bg);color:var(--ink);font:13px system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:4px 8px}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--in)}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.grow{flex:1;min-width:0}
+#list{flex:1;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:4px;min-height:80px}
+.msg{padding:3px 8px;border-left:3px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;font:12px ui-monospace,monospace;overflow-wrap:anywhere;max-height:3.4em;overflow:hidden}
+.msg.open{max-height:none;white-space:pre-wrap}.out{border-left-color:var(--out)}.in{border-left-color:var(--in)}.sys,small{color:var(--mute)}.blocked{color:var(--warn)}
+#sugg,#favs{max-height:90px;overflow:auto}#sugg .out,#favs .out{border-color:var(--out)}#sugg .in{border-color:var(--in)}
+textarea{width:100%;height:90px;font:12px ui-monospace,monospace;resize:vertical}#banner{border:2px solid var(--out);padding:6px;border-radius:4px}[hidden]{display:none!important}
+#rec.on,#auditStop{background:var(--warn);color:#fff}input[type=number]{width:64px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:4px;padding:6px}
+.module{display:flex;flex-direction:column;gap:4px}fieldset{border:1px solid var(--line);border-radius:4px;padding:6px}legend{color:var(--mute);padding:0 4px}
+#rules .rule{display:flex;gap:6px;align-items:center;border-bottom:1px solid var(--line);padding:3px 0}#rules .rule input[type=text]{width:84px}
+.favbtn{display:flex;gap:2px}.favbtn button:first-child{flex:1;text-align:left}
+summary{cursor:pointer;color:var(--mute)}
+</style>
+<div class="row"><select id="sock" class="grow" aria-label="Socket"></select><button id="rec">Enregistrer les logs</button><button id="settingsToggle" title="Affichage">Affichage</button></div>
+
+<div id="settingsPanel" class="row panel" hidden>
+<label><input type="checkbox" id="show-sugg" checked> Modèles déduits</label>
+<label><input type="checkbox" id="show-favs" checked> Favoris</label>
+<label><input type="checkbox" id="show-rules" checked> Règles d'interception</label>
+<label><input type="checkbox" id="show-audit" checked> Audit</label>
+<label><input type="checkbox" id="show-repeat" checked> Envoi répété</label>
+</div>
+
+<div id="banner" class="row" hidden><span class="grow" id="bannerText"></span><button id="exportRaw">Export brut (.json)</button><button id="exportReport">Rapport (.md)</button><button id="drop">Ignorer</button></div>
+
+<div class="row"><input id="search" class="grow" placeholder="Filtrer les messages"><label><input type="checkbox" id="noping"> Masquer ping/pong</label><button id="clear">Vider</button><button id="report">Rapport du trafic en direct</button></div>
+
+<div id="list"></div>
+
+<div id="mod-rules" class="module">
+<div class="row"><strong class="grow">Règles d'interception</strong><small>appliquées aux deux sens, avant envoi / avant réception par la page</small></div>
+<div id="rules"></div>
+<div class="row">
+<select id="ruleTarget"><option value="field">Champ JSON</option><option value="text">Texte / regex</option></select>
+<select id="ruleDir"><option value="out">Sortant</option><option value="in">Entrant</option><option value="both">Les deux</option></select>
+<input id="ruleField" type="text" placeholder="champ, ex. sid">
+<input id="ruleFind" type="text" placeholder="valeur à cibler (optionnel)">
+<select id="ruleAction"><option value="replace">Remplacer par</option><option value="block">Bloquer</option></select>
+<input id="ruleReplace" type="text" placeholder="nouvelle valeur">
+<input id="ruleLabel" type="text" placeholder="nom de la règle" class="grow">
+<button id="ruleAdd">Ajouter la règle</button>
+</div>
+<small>Champ JSON : chemin en notation pointée (ex. <code>params.sid</code>). Texte/regex : <code>/motif/flags</code> ou texte brut. {{uuid}} et {{ts}} utilisables dans « nouvelle valeur ».</small>
+</div>
+
+<div id="mod-favs" class="module">
+<div class="row"><strong class="grow">Favoris</strong><input id="favName" placeholder="Nom du favori" style="width:140px"><button id="favSave">Enregistrer l'éditeur</button></div>
+<div id="favs" class="row"></div>
+</div>
+
+<div id="mod-sugg" class="module">
+<small>Modèles déduits (cliquer pour charger)</small><div id="sugg" class="row"></div>
+</div>
+
+<div id="mod-audit" class="module">
+<div class="row"><button id="auditToggle">Audit</button><small id="auditStatus" class="grow"></small></div>
+<div id="auditPanel" class="row panel" hidden>
+<select id="auditPreset"><option value="light">Léger — 10 × 500ms</option><option value="medium">Moyen — 50 × 150ms</option><option value="heavy">Agressif — 300 × 40ms</option><option value="custom">Personnalisé</option></select>
+<label>Nombre <input type="number" id="auditCount" value="10" min="1"></label>
+<label>Intervalle ms <input type="number" id="auditDelay" value="500" min="20"></label>
+<button id="auditStart">Lancer sur le message de l'éditeur</button><button id="auditStop" hidden>Arrêter</button>
+</div>
+<small>À réserver aux sockets que vous êtes autorisé à tester : un audit agressif peut perturber le service.</small>
+</div>
+
+<small id="hint"></small>
+<textarea id="editor" spellcheck="false" placeholder='{"type":"ping","sid":"..."}   ou   hex: 01 ff 0a'></textarea>
+<small>Variables : {{ts}} {{uuid}} {{i}}. Ctrl+Entrée pour envoyer.</small>
+<div class="row"><button id="format">Formater le JSON</button><span id="repeatFields" class="row"><label>Fois <input type="number" id="count" value="1" min="1"></label><label>Délai ms <input type="number" id="delay" value="1000" min="50"></label></span><button id="send" class="grow">Envoyer</button></div>
+<script src="panel.js"></script></html>
